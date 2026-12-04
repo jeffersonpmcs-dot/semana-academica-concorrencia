@@ -44,6 +44,16 @@ Cada execução cria um esquema de teste no banco configurado no `.env`, reutili
 
    O `UPDATE` só desconta a vaga se `vagas_disponiveis > 0`. Depois que a primeira transação confirma, o PostgreSQL reavalia a condição para a segunda e ela encontra a turma lotada. O `RETURNING` indica se uma linha foi atualizada. A reserva e a inscrição são confirmadas na mesma transação. Resultado esperado: **1 inscrição e 0 vagas restantes**. Qual aluno consegue a vaga pode variar.
 
+## Tarefa 2 — Controle de vagas
+
+A simulação começa com 20 vagas na Turma A. Cada aluno tem seu próprio pedido, processado em uma transação separada. O programa roda até oito pedidos em paralelo, depois confere as inscrições e as vagas no PostgreSQL.
+
+```powershell
+& .\.venv\Scripts\python.exe .\estoque_vagas.py
+```
+
+O padrão é de 200 pedidos. O resultado esperado é **20 confirmadas, 180 recusadas e 0 vagas restantes**. Para testar primeiro a transição de vaga disponível para turma lotada, use `--pedidos 21`. Cada execução começa com um novo esquema de demonstração.
+
 ## Divisão do trabalho
 
 O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.

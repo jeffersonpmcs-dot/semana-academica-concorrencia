@@ -1,16 +1,13 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from pathlib import Path
 from threading import Barrier, BrokenBarrierError
 from uuid import uuid4
 
 import psycopg2
 from dotenv import load_dotenv
-from psycopg2 import sql
-from psycopg2.extensions import TRANSACTION_STATUS_IDLE
 
-from app import conectar
+from ambiente_demo import esquema_de_demonstracao, transacao_de_demonstracao
 from inscricoes import inscrever_aluno, registrar_inscricao
 
 
@@ -36,55 +33,40 @@ def inscrever_com_controle(cursor, oficina_id, turma_id, aluno_id, chave, encont
 
 def tentar_inscricao(aluno_id, oficina_id, turma_id, esquema, encontro, inscrever):
     chave = str(uuid4())
-    with closing(conectar()) as connection:
-        connection.set_session(isolation_level="READ COMMITTED")
-        with connection, connection.cursor() as cursor:
-            cursor.execute(sql.SQL("SET LOCAL search_path TO {}").format(esquema))
-            inscricao_id = inscrever(cursor, oficina_id, turma_id, aluno_id, chave, encontro)
+    with transacao_de_demonstracao(esquema) as cursor:
+        inscricao_id = inscrever(cursor, oficina_id, turma_id, aluno_id, chave, encontro)
     return inscricao_id is not None
 
 
 def demonstrar(inscrever):
-    esquema = sql.Identifier(f"demo_vaga_{uuid4().hex}")
-    estrutura = Path(__file__).with_name("init.sql").read_text(encoding="utf-8")
+    with esquema_de_demonstracao() as (esquema, cursor):
+        cursor.execute(
+            """
+            UPDATE turmas SET vagas_disponiveis = 1
+            WHERE nome = 'Turma A'
+            RETURNING oficina_id, id
+            """
+        )
+        oficina_id, turma_id = cursor.fetchone()
+        encontro = Barrier(2, timeout=10)
+        alunos = (1, 2)
 
-    with closing(conectar()) as connection, connection.cursor() as cursor:
-        connection.autocommit = True
-        cursor.execute(sql.SQL("CREATE SCHEMA {}").format(esquema))
-        try:
-            cursor.execute(sql.SQL("SET search_path TO {}").format(esquema))
-            cursor.execute(estrutura)
-            cursor.execute(
-                """
-                UPDATE turmas SET vagas_disponiveis = 1
-                WHERE nome = 'Turma A'
-                RETURNING oficina_id, id
-                """
-            )
-            oficina_id, turma_id = cursor.fetchone()
-            encontro = Barrier(2, timeout=10)
-            alunos = (1, 2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            tentativas = [
+                executor.submit(
+                    tentar_inscricao, aluno, oficina_id, turma_id, esquema, encontro, inscrever
+                )
+                for aluno in alunos
+            ]
+            for aluno, tentativa in zip(alunos, tentativas):
+                resultado = "confirmada" if tentativa.result() else "recusada (turma lotada)"
+                print(f"Aluno {aluno}: inscrição {resultado}")
 
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                tentativas = [
-                    executor.submit(
-                        tentar_inscricao, aluno, oficina_id, turma_id, esquema, encontro, inscrever
-                    )
-                    for aluno in alunos
-                ]
-                for aluno, tentativa in zip(alunos, tentativas):
-                    resultado = "confirmada" if tentativa.result() else "recusada (turma lotada)"
-                    print(f"Aluno {aluno}: inscrição {resultado}")
-
-            cursor.execute("SELECT COUNT(*) FROM inscricoes WHERE turma_id = %s", (turma_id,))
-            (inscricoes,) = cursor.fetchone()
-            cursor.execute("SELECT vagas_disponiveis FROM turmas WHERE id = %s", (turma_id,))
-            (vagas_restantes,) = cursor.fetchone()
-            print(f"Inscrições registradas: {inscricoes} | Vagas restantes: {vagas_restantes}")
-        finally:
-            if connection.get_transaction_status() != TRANSACTION_STATUS_IDLE:
-                cursor.execute("ROLLBACK")
-            cursor.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(esquema))
+        cursor.execute("SELECT COUNT(*) FROM inscricoes WHERE turma_id = %s", (turma_id,))
+        (inscricoes,) = cursor.fetchone()
+        cursor.execute("SELECT vagas_disponiveis FROM turmas WHERE id = %s", (turma_id,))
+        (vagas_restantes,) = cursor.fetchone()
+        print(f"Inscrições registradas: {inscricoes} | Vagas restantes: {vagas_restantes}")
 
 
 def main():
