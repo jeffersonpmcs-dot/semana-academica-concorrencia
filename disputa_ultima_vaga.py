@@ -11,56 +11,40 @@ from psycopg2 import sql
 from psycopg2.extensions import TRANSACTION_STATUS_IDLE
 
 from app import conectar
+from inscricoes import inscrever_aluno, registrar_inscricao
 
 
-def reservar_com_erro(cursor, turma_id, encontro):
+def inscrever_com_erro(cursor, oficina_id, turma_id, aluno_id, chave, encontro):
     cursor.execute("SELECT vagas_disponiveis FROM turmas WHERE id = %s", (turma_id,))
     (vagas_lidas,) = cursor.fetchone()
     # Os dois clientes leem a mesma vaga antes que qualquer um grave.
     encontro.wait()
     if vagas_lidas <= 0:
-        return False
+        return None
 
     cursor.execute(
         "UPDATE turmas SET vagas_disponiveis = %s WHERE id = %s",
         (vagas_lidas - 1, turma_id),
     )
-    return True
+    return registrar_inscricao(cursor, oficina_id, turma_id, aluno_id, chave)
 
 
-def reservar_vaga(cursor, turma_id, encontro):
+def inscrever_com_controle(cursor, oficina_id, turma_id, aluno_id, chave, encontro):
     encontro.wait()
-    cursor.execute(
-        """
-        UPDATE turmas
-        SET vagas_disponiveis = vagas_disponiveis - 1
-        WHERE id = %s AND vagas_disponiveis > 0
-        RETURNING id
-        """,
-        (turma_id,),
-    )
-    return cursor.fetchone() is not None
+    return inscrever_aluno(cursor, oficina_id, turma_id, aluno_id, chave)
 
 
-def tentar_inscricao(aluno_id, oficina_id, turma_id, esquema, encontro, reservar):
+def tentar_inscricao(aluno_id, oficina_id, turma_id, esquema, encontro, inscrever):
+    chave = str(uuid4())
     with closing(conectar()) as connection:
         connection.set_session(isolation_level="READ COMMITTED")
         with connection, connection.cursor() as cursor:
             cursor.execute(sql.SQL("SET LOCAL search_path TO {}").format(esquema))
-            if not reservar(cursor, turma_id, encontro):
-                return False
-
-            cursor.execute(
-                """
-                INSERT INTO inscricoes (oficina_id, turma_id, aluno_id, chave_idempotencia)
-                VALUES (%s, %s, %s, %s)
-                """,
-                (oficina_id, turma_id, aluno_id, str(uuid4())),
-            )
-    return True
+            inscricao_id = inscrever(cursor, oficina_id, turma_id, aluno_id, chave, encontro)
+    return inscricao_id is not None
 
 
-def demonstrar(reservar):
+def demonstrar(inscrever):
     esquema = sql.Identifier(f"demo_vaga_{uuid4().hex}")
     estrutura = Path(__file__).with_name("init.sql").read_text(encoding="utf-8")
 
@@ -84,7 +68,7 @@ def demonstrar(reservar):
             with ThreadPoolExecutor(max_workers=2) as executor:
                 tentativas = [
                     executor.submit(
-                        tentar_inscricao, aluno, oficina_id, turma_id, esquema, encontro, reservar
+                        tentar_inscricao, aluno, oficina_id, turma_id, esquema, encontro, inscrever
                     )
                     for aluno in alunos
                 ]
@@ -109,9 +93,9 @@ def main():
     args = parser.parse_args()
     load_dotenv(Path(__file__).with_name(".env"))
 
-    reservar = reservar_com_erro if args.modo == "erro" else reservar_vaga
+    inscrever = inscrever_com_erro if args.modo == "erro" else inscrever_com_controle
     try:
-        demonstrar(reservar)
+        demonstrar(inscrever)
     except psycopg2.Error as error:
         raise SystemExit(f"Erro ao executar a demonstração no PostgreSQL: {error}") from None
     except BrokenBarrierError:
