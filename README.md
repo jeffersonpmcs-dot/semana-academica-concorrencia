@@ -68,12 +68,12 @@ Em um banco existente, execute `init.sql` para criar a tabela nova e registrar a
 
 ## Divisão do trabalho
 
-O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.
+✅ O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.
 
 | Responsável | Entrega | Como verificar |
 | --- | --- | --- |
-| Jefferson | **Concluída.** Controle de vagas com atualização do estoque e registro da inscrição na mesma transação. | Teste no PostgreSQL com 200 solicitações à Turma A: **20 inscrições confirmadas, 180 recusadas e 0 vagas restantes**. O teste de rollback confirmou que uma falha ao registrar a inscrição devolve a vaga. |
-| Participante 2 | Idempotência. Identificar reenvios pela chave da solicitação e devolver o resultado já registrado. | Reenviar 40 solicitações, incluindo confirmações e recusas. Cada resposta deve corresponder à primeira tentativa e os totais de inscrições e vagas devem permanecer iguais. |
+| Jefferson | ✅ **Concluída.** Controle de vagas com atualização do estoque e registro da inscrição na mesma transação. | Teste no PostgreSQL com 200 solicitações à Turma A: **20 inscrições confirmadas, 180 recusadas e 0 vagas restantes**. O teste de rollback confirmou que uma falha ao registrar a inscrição devolve a vaga. |
+| Kaio | ✅ **Concluída.** Idempotência dos reenvios pela chave da solicitação. | Os 40 reenvios devolveram as respostas originais, com 20 confirmações e 20 recusas repetidas. Os totais permaneceram em **20 inscrições e 0 vagas restantes**. |
 | Participante 3 | Troca de turma. Demonstrar o deadlock ao bloquear A e B em ordens opostas. Corrigir o bloqueio para seguir sempre a ordem dos IDs. | Executar trocas em duas sessões antes e depois da correção. Conferir as vagas e a turma de cada aluno após as trocas e após uma recusa por falta de vagas. |
 | Participante 4 | Duas instâncias e SSI. Dividir a carga entre dois processos no mesmo banco e testar `SERIALIZABLE` com repetição da transação inteira em caso de `40001`, usando a mesma chave. | Comparar um e dois processos com 200 solicitações originais e 40 reenvios no total por execução. Conferir os totais e registrar separadamente as tentativas extras por falha de serialização. |
 
