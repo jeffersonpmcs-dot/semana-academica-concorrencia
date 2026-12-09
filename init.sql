@@ -27,6 +27,19 @@ CREATE TABLE IF NOT EXISTS inscricoes (
     FOREIGN KEY (oficina_id, turma_id) REFERENCES turmas (oficina_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS solicitacoes_inscricao (
+    chave_idempotencia UUID PRIMARY KEY,
+    oficina_id INTEGER NOT NULL,
+    turma_id INTEGER NOT NULL,
+    aluno_id INTEGER NOT NULL CHECK (aluno_id > 0),
+    inscricao_id INTEGER REFERENCES inscricoes (id)
+);
+
+INSERT INTO solicitacoes_inscricao (chave_idempotencia, oficina_id, turma_id, aluno_id, inscricao_id)
+SELECT chave_idempotencia, oficina_id, turma_id, aluno_id, id
+FROM inscricoes
+ON CONFLICT (chave_idempotencia) DO NOTHING;
+
 INSERT INTO oficinas (nome)
 VALUES ('Introdução à Inteligência Artificial')
 ON CONFLICT (nome) DO NOTHING;

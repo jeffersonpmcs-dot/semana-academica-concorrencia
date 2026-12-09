@@ -54,13 +54,25 @@ A simulação começa com 20 vagas na Turma A. Cada aluno tem seu próprio pedid
 
 O padrão é de 200 pedidos. O resultado esperado é **20 confirmadas, 180 recusadas e 0 vagas restantes**. Para testar primeiro a transição de vaga disponível para turma lotada, use `--pedidos 21`. Cada execução começa com um novo esquema de demonstração.
 
+## Tarefa 3 — Idempotência dos reenvios
+
+Cada solicitação recebe uma chave UUID antes do primeiro envio. A tabela `solicitacoes_inscricao` guarda os dados do pedido e seu resultado. Um reenvio com a mesma chave e os mesmos dados devolve o resultado original, seja uma confirmação com o mesmo ID de inscrição ou uma recusa. Reutilizar a chave com dados diferentes gera um erro.
+
+```powershell
+& .\.venv\Scripts\python.exe .\estoque_vagas.py --pedidos 200 --reenvios 40
+```
+
+Depois dos 200 pedidos originais, o programa reenvia 20 confirmações e 20 recusas. O teste compara cada resposta com a original e confere que os totais permanecem em **20 inscrições e 0 vagas restantes**. Para um teste menor, use `--pedidos 21 --reenvios 2`.
+
+Em um banco existente, execute `init.sql` para criar a tabela nova e registrar as chaves das inscrições já confirmadas.
+
 ## Divisão do trabalho
 
 O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.
 
 | Responsável | Entrega | Como verificar |
 | --- | --- | --- |
-| Jefferson | Controle de vagas. Atualizar o estoque e registrar a inscrição na mesma transação. | Enviar 200 solicitações de alunos diferentes à Turma A com 20 vagas. O resultado deve ser 20 inscrições, 180 recusas e zero vagas restantes. Conferir que um erro ao inserir a inscrição desfaz o desconto da vaga. |
+| Jefferson | **Concluída.** Controle de vagas com atualização do estoque e registro da inscrição na mesma transação. | Teste no PostgreSQL com 200 solicitações à Turma A: **20 inscrições confirmadas, 180 recusadas e 0 vagas restantes**. O teste de rollback confirmou que uma falha ao registrar a inscrição devolve a vaga. |
 | Participante 2 | Idempotência. Identificar reenvios pela chave da solicitação e devolver o resultado já registrado. | Reenviar 40 solicitações, incluindo confirmações e recusas. Cada resposta deve corresponder à primeira tentativa e os totais de inscrições e vagas devem permanecer iguais. |
 | Participante 3 | Troca de turma. Demonstrar o deadlock ao bloquear A e B em ordens opostas. Corrigir o bloqueio para seguir sempre a ordem dos IDs. | Executar trocas em duas sessões antes e depois da correção. Conferir as vagas e a turma de cada aluno após as trocas e após uma recusa por falta de vagas. |
 | Participante 4 | Duas instâncias e SSI. Dividir a carga entre dois processos no mesmo banco e testar `SERIALIZABLE` com repetição da transação inteira em caso de `40001`, usando a mesma chave. | Comparar um e dois processos com 200 solicitações originais e 40 reenvios no total por execução. Conferir os totais e registrar separadamente as tentativas extras por falha de serialização. |
