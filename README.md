@@ -66,6 +66,18 @@ Depois dos 200 pedidos originais, o programa reenvia 20 confirmações e 20 recu
 
 Em um banco existente, execute `init.sql` para criar a tabela nova e registrar as chaves das inscrições já confirmadas.
 
+## Tarefa 4 — Troca de turma
+
+A demonstração usa um esquema de teste com duas turmas de duas vagas, cada uma com um aluno inscrito. Duas conexões tentam trocar esses alunos de turma ao mesmo tempo.
+
+```powershell
+& .\.venv\Scripts\python.exe .\troca_de_turma.py erro
+& .\.venv\Scripts\python.exe .\troca_de_turma.py corrigido
+```
+
+- **`erro`**. Cada conexão bloqueia a turma de origem e depois tenta bloquear a de destino. O PostgreSQL detecta o deadlock (`40P01`), desfaz uma transação e permite que a outra confirme.
+- **`corrigido`**. As conexões bloqueiam as duas turmas com `ORDER BY id FOR UPDATE`. As duas trocas são confirmadas, com um aluno e uma vaga em cada turma. Em seguida, a Turma B é preenchida e uma nova tentativa é recusada. O aluno continua na Turma A e o estoque confere com as inscrições.
+
 ## Divisão do trabalho
 
 ✅ O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.
