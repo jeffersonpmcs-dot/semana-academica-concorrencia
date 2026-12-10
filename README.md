@@ -78,6 +78,35 @@ A demonstração usa um esquema de teste com duas turmas de duas vagas, cada uma
 - **`erro`**. Cada conexão bloqueia a turma de origem e depois tenta bloquear a de destino. O PostgreSQL detecta o deadlock (`40P01`), desfaz uma transação e permite que a outra confirme.
 - **`corrigido`**. As conexões bloqueiam as duas turmas com `ORDER BY id FOR UPDATE`. As duas trocas são confirmadas, com um aluno e uma vaga em cada turma. Em seguida, a Turma B é preenchida e uma nova tentativa é recusada. O aluno continua na Turma A e o estoque confere com as inscrições.
 
+## Tarefa 5 — Duas instâncias e SSI
+
+Dois processos da aplicação, cada um com suas próprias conexões, atendem os pedidos no mesmo PostgreSQL. Os pedidos se alternam entre os processos, como em um balanceador round-robin, e cada reenvio vai para o processo que **não** recebeu o pedido original. As transações rodam em `SERIALIZABLE`, que no PostgreSQL é o Serializable Snapshot Isolation (SSI).
+
+```powershell
+& .\.venv\Scripts\python.exe .\duas_instancias.py
+```
+
+O programa roda a mesma carga duas vezes, primeiro com 1 processo e depois com 2: 200 pedidos originais e 40 reenvios no total. Nos dois casos são 8 conexões simultâneas no total, 8 em um processo ou 4 em cada um. Cada execução usa um novo esquema de demonstração.
+
+Quando duas transações disputam a mesma turma, o PostgreSQL desfaz uma delas com o erro `40001` (falha de serialização). Como nada dela foi gravado, a aplicação repete a **transação inteira com a mesma chave de idempotência**. As tentativas extras são contadas à parte, nos pedidos originais e nos reenvios. O programa confere os totais no banco e as respostas dos reenvios, e encerra com erro se algo não bater.
+
+Opções:
+
+- `--processos 1` ou `--processos 2` roda só um dos casos.
+- `--pedidos 21 --reenvios 2` faz um teste menor.
+- `--isolamento read-committed` roda a mesma carga em `READ COMMITTED`, para comparação.
+
+Resultado obtido no PostgreSQL 18 (os tempos e as tentativas extras variam a cada execução):
+
+| Isolamento | Processos | Inscrições / vagas | Reenvios (confirmações / recusas) | Tentativas extras por `40001` | Tempo |
+| --- | --- | --- | --- | --- | --- |
+| `SERIALIZABLE` | 1 | 20 / 0 | 20 / 20 | 35 | 6,5 s |
+| `SERIALIZABLE` | 2 | 20 / 0 | 20 / 20 | 44 | 6,1 s |
+| `READ COMMITTED` | 1 | 20 / 0 | 20 / 20 | 0 | 5,3 s |
+| `READ COMMITTED` | 2 | 20 / 0 | 20 / 20 | 0 | 5,7 s |
+
+Os totais são os mesmos com um ou dois processos, porque a consistência fica a cargo do banco e não da aplicação. Em `SERIALIZABLE`, o custo aparece como tentativas extras: a disputa pela linha da turma faz o PostgreSQL desfazer transações, que a aplicação repete. Os reenvios não geram `40001`, porque chegam depois que os pedidos originais terminaram. Em um teste separado, 8 envios simultâneos com a mesma chave geraram uma única inscrição, e todos receberam o mesmo ID depois das repetições.
+
 ## Divisão do trabalho
 
 ✅ O teste da última vaga está concluído e serve de abertura para a demonstração do grupo.
@@ -87,7 +116,7 @@ A demonstração usa um esquema de teste com duas turmas de duas vagas, cada uma
 | Jefferson | ✅ **Concluída.** Controle de vagas com atualização do estoque e registro da inscrição na mesma transação. | Teste no PostgreSQL com 200 solicitações à Turma A: **20 inscrições confirmadas, 180 recusadas e 0 vagas restantes**. O teste de rollback confirmou que uma falha ao registrar a inscrição devolve a vaga. |
 | Kaio | ✅ **Concluída.** Idempotência dos reenvios pela chave da solicitação. | Os 40 reenvios devolveram as respostas originais, com 20 confirmações e 20 recusas repetidas. Os totais permaneceram em **20 inscrições e 0 vagas restantes**. |
 | Cristian | ✅ **Concluída.** Troca de turma com bloqueios na ordem dos IDs. | O modo `erro` reproduziu o deadlock (`40P01`). O modo `corrigido` confirmou as duas trocas. A tentativa para uma turma lotada foi recusada e preservou as inscrições e as vagas. |
-| Vitor | Duas instâncias e SSI. Dividir a carga entre dois processos no mesmo banco e testar `SERIALIZABLE` com repetição da transação inteira em caso de `40001`, usando a mesma chave. | Comparar um e dois processos com 200 solicitações originais e 40 reenvios no total por execução. Conferir os totais e registrar separadamente as tentativas extras por falha de serialização. |
+| Vitor | ✅ **Concluída.** Duas instâncias e SSI: carga dividida entre dois processos no mesmo banco, em `SERIALIZABLE`, com repetição da transação inteira em caso de `40001`, usando a mesma chave. | Com 1 e com 2 processos, 200 solicitações originais e 40 reenvios: **20 inscrições e 0 vagas restantes**, e os reenvios devolveram as respostas originais. Tentativas extras por `40001` na execução registrada: 35 com um processo e 44 com dois. |
 
 O controle de vagas fornece a operação que o tratamento de reenvios reutiliza. A troca de turma pode ser desenvolvida em paralelo. O teste com duas instâncias integra o controle de vagas e a idempotência.
 
