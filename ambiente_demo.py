@@ -27,9 +27,9 @@ def esquema_de_demonstracao():
 
 
 @contextmanager
-def transacao_de_demonstracao(esquema):
+def transacao_de_demonstracao(esquema, isolamento="READ COMMITTED"):
     with closing(conectar()) as connection:
-        connection.set_session(isolation_level="READ COMMITTED")
+        connection.set_session(isolation_level=isolamento)
         with connection, connection.cursor() as cursor:
             cursor.execute(sql.SQL("SET LOCAL search_path TO {}").format(esquema))
             yield cursor
